@@ -2700,6 +2700,32 @@ git diff main dev
 | `git diff commit1 commit2` | commit1     | commit2     |
 | `git diff commit^ commit`  | 父提交      | 指定 commit |
 
+###### 如果工作区中创建了一个新文件
+
+```
+touch test.c
+git diff
+```
+
+- **不会显示这个新文件**，因为它还没有被 Git 跟踪。
+
+- 不同操作的结果如下：
+
+  | 文件状态                         | `git diff`   | `git diff --cached` | `git diff HEAD`  |
+  | -------------------------------- | ------------ | ------------------- | ---------------- |
+  | 新建文件，未执行 add             | 不显示       | 不显示              | 不显示           |
+  | 新建文件，已执行 add             | 不显示*      | 显示                | 显示             |
+  | 新建文件，已执行 add，之后又修改 | 显示后续修改 | 显示已暂存内容      | 显示全部新增内容 |
+
+  - \* 假设执行 `git add` 后没有继续修改文件。
+
+- 如果想在不正式暂存文件内容的情况下，让 `git diff` 显示新文件，可以使用：
+
+  ```
+  git add -N -- test.c
+  git diff -- test.c
+  ```
+
 #### bisect
 
 - `git bisect` = 用“二分查找”帮你定位“是哪一次提交引入了 bug”
