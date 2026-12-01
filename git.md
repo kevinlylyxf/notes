@@ -1174,6 +1174,55 @@ git restore --source=HEAD~1 -- test.c
   - `--staged`：恢复暂存区。
   - `--worktree`：恢复工作区。
 
+##### 命令行参数分隔符
+
+- Git 的命令行参数分隔符是 `--`**（两个连续的短横线）**，英文称为 **End-of-options delimiter（选项结束分隔符）**。
+
+  - 表示命令选项解析结束。
+  - `--` 是命令行参数分隔符，用于告诉 Git：**后面的内容都是文件或目录路径，不再解析为命令选项。**
+
+  ```
+  git <command> [options] [revision] -- [pathspec]
+  git restore --source=HEAD~1 -- main.adb
+  ```
+
+- 常见 Git 命令中的分隔符
+
+  | 命令                           | 作用                             |
+  | ------------------------------ | -------------------------------- |
+  | `git add -- file`              | 暂存指定文件                     |
+  | `git rm -- file`               | 删除指定文件                     |
+  | `git restore -- file`          | 从暂存区恢复文件                 |
+  | `git restore -s HEAD -- file`  | 从 HEAD 恢复文件                 |
+  | `git checkout HEAD -- file`    | 从 HEAD 恢复文件到暂存区和工作区 |
+  | `git reset HEAD -- file`       | 重置指定文件的暂存区             |
+  | `git diff HEAD -- file`        | 比较指定文件的修改               |
+  | `git log -- file`              | 查看指定文件的提交历史           |
+  | `git log HEAD~5..HEAD -- file` | 查看指定提交范围内该文件的历史   |
+  | `git show HEAD -- file`        | 查看 HEAD 提交中该文件的变更     |
+  | `git blame -- file`            | 查看文件每行的提交信息           |
+
+- 为什么需要分隔符？
+
+  - 假设仓库中同时存在：
+
+    - 一个名为 `develop` 的分支。
+    - 一个名为 `develop` 的文件。
+
+    ```
+    git checkout develop     Git 会切换到 develop 分支。
+    git checkout -- develop  Git 会从暂存区恢复 develop 文件。
+    git checkout main -- develop   Git 会从 main 分支恢复 develop 文件到暂存区和工作区。
+    ```
+
+    - 这就是 `--` 消除歧义的作用。
+
+  - `git checkout` 中的 `--` 更重要，因为 `checkout` 同时支持切换分支和恢复文件。
+
+    - 而 `git restore` 本身不具备切换分支的功能，因此不存在这种分支名与文件名的歧义。
+
+- `git restore --source` **后面的文件路径不强制加** `--`**，普通文件名加不加都一样，但加上更加规范、安全。**
+
 ##### 命令对比
 
 | 命令         | 作用                  |
@@ -1225,6 +1274,64 @@ git rm -r dir/
 ```
 
 - `-r` = 递归删除
+
+- a目录中有目录b和文件c，git rm -r只删除了c，a和b都在
+
+  - 假设原始目录结构如下：
+
+  ```
+  a/
+  ├── b/
+  └── c
+  ```
+
+  - 执行：
+
+  ```
+  git rm -r -- a/
+  ```
+
+  - 执行后的目录结构：
+
+  ```
+  a/
+  └── b/
+  ```
+
+  - **原因是 Git 只跟踪文件，不直接跟踪目录，也不会主动递归清理所有空目录。**
+  - Git 删除 `c` 后，会尝试删除其父目录 `a`，但由于 `a` 中仍然存在目录 `b`，所以无法删除 `a`。
+  - 而 `b` 本身没有被 Git 跟踪的文件，因此 Git 不会处理它。
+  - 确实需要删除，可以使用rm 或者rmdir命令
+
+- 如何验证
+
+  ```
+  git ls-files -- a/
+  ```
+
+  - 如果删除前只输出：
+
+  ```
+  a/c
+  ```
+
+  - 就说明 Git 实际上只跟踪了 `c`。
+
+- Git 删除目录的实际逻辑
+
+  ```
+  git rm -r -- a/
+  
+  查找索引中匹配的文件：a/c
+  
+  删除文件 c，并暂存删除操作
+  
+  尝试删除父目录 a
+  
+  a 中仍存在 b，无法删除 a 最终保留 a 和 b
+  ```
+
+  - `git rm -r` 中的 `-r` 指的是**递归匹配并删除受 Git 跟踪的文件**，而不是像 Linux 的 `rm -r` 一样递归删除整个文件系统目录。
 
 ###### 只从 Git 删除，不删本地文件
 
@@ -1287,7 +1394,17 @@ git add file.txt   # 记录删除
 - 如果还没 commit：
 
   ```
-  git restore file.txt
+  git restore --staged --worktree -- a/c
+  	简写 git restore -SW -- a/c
+  
+  git restore --source=HEAD -SW -- a/c
+  
+  也可以分两次执行：
+  # 第一步：从 HEAD 恢复暂存区
+  git restore --staged -- a/c
+  
+  # 第二步：从暂存区恢复工作区
+  git restore -- a/c
   ```
 
 - 如果已经 commit：
@@ -2230,11 +2347,18 @@ index 1234567..89abcde 100644
 - ④ 变更块
 
   ```
-  @@ -10,7 +10,8 @@
+  @@ -10,4 +10,5 @@
   
-  -10,7	旧文件：第10行开始，7行
-  +10,8	新文件：第10行开始，8行
+  -10,4	旧文件：第10行开始，7行
+  +10,5	新文件：第10行开始，8行
+  
+  -10	旧文件从第 10 行开始
+  4	旧文件在该块中占 4 行
+  +10	新文件从第 10 行开始
+  5	新文件在该块中占 5 行
   ```
+
+  - 这里的行数**包含上下文行，并不只是修改的行数**。
 
 - ⑤ 具体内容（最关键）
 
@@ -2458,7 +2582,7 @@ index 1234567..89abcde 100644
 ```
 git diff
 
-工作区 vs 暂存区
+工作区 vs 暂存区    ，暂存区是旧版本
 ```
 
 ###### 看已 add 的改动
@@ -2468,7 +2592,7 @@ git diff --cached
 # 或
 git diff --staged
 
-暂存区 vs HEAD
+暂存区 vs HEAD     HEAD是旧版本
 ```
 
 ###### 看所有改动
@@ -2476,7 +2600,7 @@ git diff --staged
 ```
 git diff HEAD
 
-工作区 + 暂存区 vs HEAD
+工作区 + 暂存区 vs HEAD    HEAD是旧版本
 ```
 
 ###### 看某个文件
@@ -2562,6 +2686,19 @@ git diff main dev
 ```
 
 - 这些都是可以组合使用的，例如-w 和--cached，不是只说的这一个命令，上面很多都是可以的
+
+###### 常见命令对照
+
+| 命令                       | 旧版本（-） | 新版本（+） |
+| -------------------------- | ----------- | ----------- |
+| `git diff`                 | 暂存区      | 工作区      |
+| `git diff --cached`        | HEAD        | 暂存区      |
+| `git diff HEAD`            | HEAD        | 工作区      |
+| `git diff commit`          | 指定 commit | 工作区      |
+| `git diff --cached commit` | 指定 commit | 暂存区      |
+| `git diff commit HEAD`     | 指定 commit | HEAD        |
+| `git diff commit1 commit2` | commit1     | commit2     |
+| `git diff commit^ commit`  | 父提交      | 指定 commit |
 
 #### bisect
 
